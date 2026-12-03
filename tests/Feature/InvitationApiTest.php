@@ -176,6 +176,32 @@ class InvitationApiTest extends TestCase
         }
     }
 
+    public function test_luxury_detail_settings_are_stored_and_validated_independently(): void
+    {
+        $owner = User::factory()->create();
+        $details = [
+            'heroDate' => ['scale' => 80, 'align' => 'left'],
+            'heroTime' => ['scale' => 110, 'align' => 'right'],
+            'eventVenue' => ['scale' => 150, 'align' => 'center'],
+        ];
+        $id = $this->actingAs($owner)->postJson('/api/v1/me/invitations', [
+            'template' => 'mawar-sutra',
+            'content' => ['bride' => 'Alya', 'flow' => 'storyboard', 'design' => ['storyDetails' => $details]],
+        ])->assertCreated()
+            ->assertJsonPath('data.content.design.storyDetails', $details)
+            ->json('data.id');
+
+        foreach ([
+            ['heroDate' => ['scale' => 151]],
+            ['eventTime' => ['align' => 'justify']],
+            ['unknown' => ['scale' => 100]],
+        ] as $invalid) {
+            $this->actingAs($owner)->putJson("/api/v1/me/invitations/{$id}", [
+                'content' => ['bride' => 'Alya', 'design' => ['storyDetails' => $invalid]],
+            ])->assertUnprocessable();
+        }
+    }
+
     public function test_gift_accounts_gift_list_and_gallery_are_validated_and_stored(): void
     {
         $owner = User::factory()->create();
