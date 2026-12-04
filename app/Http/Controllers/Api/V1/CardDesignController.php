@@ -73,7 +73,7 @@ class CardDesignController extends Controller
 
         DB::transaction(function () use ($template, $data, $background) {
             $configuration = [...array_diff_key($template->configuration ?? [], ['mood' => 1, 'text_tone' => 1, 'accent_color' => 1]), ...$this->configuration($data)];
-            foreach (['home_layouts', 'home_typography', 'home_content'] as $key) {
+            foreach (['home_layouts', 'home_typography', 'home_content', 'classic_pages'] as $key) {
                 if (! array_key_exists($key, $data)) {
                     continue;
                 }
@@ -204,6 +204,7 @@ class CardDesignController extends Controller
             'home_layouts' => ['nullable', 'array:classic,scroll,storyboard,luxury-scroll'],
             'home_typography' => ['nullable', 'array:classic,scroll,storyboard,luxury-scroll'],
             'home_content' => ['nullable', 'array:classic,scroll,storyboard,luxury-scroll'],
+            'classic_pages' => ['nullable', 'array:home,events,wishes,photobook,gift,contact'],
         ];
         foreach (['classic', 'scroll', 'storyboard', 'luxury-scroll'] as $flow) {
             $rules["home_layouts.$flow"] = ['sometimes', 'required', 'array:x,y,width,height'];
@@ -231,6 +232,21 @@ class CardDesignController extends Controller
                 $rules["home_content.$flow.$field"] = ['sometimes', 'nullable', 'string', "max:$max"];
             }
         }
+        foreach (['home', 'events', 'wishes', 'photobook', 'gift', 'contact'] as $screen) {
+            $rules["classic_pages.$screen"] = ['sometimes', 'array:layout,typography,showFrame,frameOpacity,frameRadius'];
+            $rules["classic_pages.$screen.layout"] = ['sometimes', 'array:x,y,width,height'];
+            foreach (['x', 'y', 'width', 'height'] as $field) {
+                $rules["classic_pages.$screen.layout.$field"] = ['required_with:classic_pages.'.$screen.'.layout', 'numeric', 'between:0,100'];
+            }
+            $rules["classic_pages.$screen.typography"] = ['sometimes', 'array:nameFont,nameScale,bodyFont,bodyScale'];
+            $rules["classic_pages.$screen.typography.nameFont"] = ['sometimes', Rule::in(InvitationSupport::NAME_FONTS)];
+            $rules["classic_pages.$screen.typography.bodyFont"] = ['sometimes', Rule::in(InvitationSupport::BODY_FONTS)];
+            $rules["classic_pages.$screen.typography.nameScale"] = ['sometimes', 'integer', 'between:60,150'];
+            $rules["classic_pages.$screen.typography.bodyScale"] = ['sometimes', 'integer', 'between:80,130'];
+            $rules["classic_pages.$screen.showFrame"] = ['sometimes', 'boolean'];
+            $rules["classic_pages.$screen.frameOpacity"] = ['sometimes', 'integer', 'between:0,100'];
+            $rules["classic_pages.$screen.frameRadius"] = ['sometimes', 'integer', 'between:0,40'];
+        }
         $data = $request->validate($rules);
         foreach ($data['home_layouts'] ?? [] as $flow => $layout) {
             if ($layout['width'] < 10 || $layout['height'] < 10 || $layout['x'] + $layout['width'] > 100 || $layout['y'] + $layout['height'] > 100) {
@@ -238,6 +254,18 @@ class CardDesignController extends Controller
             }
             foreach (['x', 'y', 'width', 'height'] as $field) {
                 $data['home_layouts'][$flow][$field] = (float) $layout[$field];
+            }
+        }
+        foreach ($data['classic_pages'] ?? [] as $screen => $settings) {
+            if (! isset($settings['layout'])) {
+                continue;
+            }
+            $layout = $settings['layout'];
+            if ($layout['width'] < 10 || $layout['height'] < 10 || $layout['x'] + $layout['width'] > 100 || $layout['y'] + $layout['height'] > 100) {
+                throw ValidationException::withMessages(["classic_pages.$screen.layout" => 'The content area must fit within the screen and be at least 10% wide and high.']);
+            }
+            foreach (['x', 'y', 'width', 'height'] as $field) {
+                $data['classic_pages'][$screen]['layout'][$field] = (float) $layout[$field];
             }
         }
 
@@ -253,6 +281,7 @@ class CardDesignController extends Controller
             'home_layouts' => $data['home_layouts'] ?? null,
             'home_typography' => $data['home_typography'] ?? null,
             'home_content' => $data['home_content'] ?? null,
+            'classic_pages' => $data['classic_pages'] ?? null,
         ], fn ($value) => filled($value));
     }
 

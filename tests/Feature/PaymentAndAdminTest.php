@@ -12,6 +12,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class PaymentAndAdminTest extends TestCase
@@ -610,7 +611,7 @@ class PaymentAndAdminTest extends TestCase
 
     public function test_card_home_layouts_are_validated_and_preserved_on_unrelated_updates(): void
     {
-        \Illuminate\Support\Facades\Storage::fake('local');
+        Storage::fake('local');
         $admin = User::factory()->create();
         $admin->forceFill(['is_admin' => true])->save();
         $layouts = [
@@ -628,6 +629,21 @@ class PaymentAndAdminTest extends TestCase
                 'introButtonEn' => 'Open invitation',
             ],
         ];
+        $classicPages = [
+            'home' => [
+                'layout' => ['x' => 12, 'y' => 18, 'width' => 76, 'height' => 68],
+                'typography' => ['nameFont' => 'allura', 'nameScale' => 120, 'bodyFont' => 'lora', 'bodyScale' => 110],
+                'showFrame' => false,
+                'frameOpacity' => 45,
+                'frameRadius' => 16,
+            ],
+            'events' => [
+                'layout' => ['x' => 8, 'y' => 10, 'width' => 84, 'height' => 80],
+                'showFrame' => true,
+                'frameOpacity' => 70,
+                'frameRadius' => 24,
+            ],
+        ];
         $body = [
             'name' => 'Layout Test',
             'category' => 'Kahwin',
@@ -635,12 +651,17 @@ class PaymentAndAdminTest extends TestCase
             'home_layouts' => $layouts,
             'home_typography' => ['classic' => ['nameFont' => 'allura', 'nameScale' => 115, 'bodyFont' => 'lora', 'bodyScale' => 105]],
             'home_content' => $homeContent,
+            'classic_pages' => $classicPages,
         ];
         $created = $this->actingAs($admin)->postJson('/api/v1/admin/card-designs', $body)
             ->assertCreated()->assertJsonPath('data.home_layouts.classic.width', 80)
             ->assertJsonPath('data.home_typography.classic.nameFont', 'allura')
             ->assertJsonPath('data.home_content.classic.introEnabled', false)
-            ->assertJsonPath('data.home_content.classic.openingLineMs', 'Teks pembuka lalai');
+            ->assertJsonPath('data.home_content.classic.openingLineMs', 'Teks pembuka lalai')
+            ->assertJsonPath('data.classic_pages.home.layout.x', 12)
+            ->assertJsonPath('data.classic_pages.home.typography.nameScale', 120)
+            ->assertJsonPath('data.classic_pages.home.showFrame', false)
+            ->assertJsonPath('data.classic_pages.events.frameRadius', 24);
         $id = $created->json('data.id');
         $code = $created->json('data.code');
         $invitation = Invitation::create([
@@ -653,7 +674,9 @@ class PaymentAndAdminTest extends TestCase
         $this->getJson("/api/v1/invitations/public/{$invitation->slug}")
             ->assertOk()->assertJsonPath('data.template.home_layouts.classic.x', 10)
             ->assertJsonPath('data.template.home_typography.classic.nameFont', 'allura')
-            ->assertJsonPath('data.template.home_content.classic.messageEn', 'Default invitation message');
+            ->assertJsonPath('data.template.home_content.classic.messageEn', 'Default invitation message')
+            ->assertJsonPath('data.template.classic_pages.home.layout.width', 76)
+            ->assertJsonPath('data.template.classic_pages.events.layout.y', 10);
         unset($body['background'], $body['home_layouts'], $body['home_typography'], $body['home_content']);
         $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", $body)
             ->assertOk()->assertJsonPath('data.home_layouts.luxury-scroll.y', 10)
@@ -661,12 +684,20 @@ class PaymentAndAdminTest extends TestCase
             ->assertJsonPath('data.home_content.classic.introTitleMs', 'Pengenalan jemputan');
         $catalog = $this->getJson('/api/v1/templates')->assertOk()->json('data');
         $this->assertEquals($layouts, collect($catalog)->firstWhere('code', $code)['home_layouts']);
+        $this->assertEquals($classicPages, collect($catalog)->firstWhere('code', $code)['classic_pages']);
         $updated = $layouts;
         $updated['classic']['x'] = 15;
         $updated['classic']['width'] = 75;
         $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_layouts' => $updated])->assertOk();
         $this->getJson("/api/v1/invitations/public/{$invitation->slug}")
             ->assertOk()->assertJsonPath('data.template.home_layouts.classic.x', 15);
+
+        $updatedClassicPages = $classicPages;
+        $updatedClassicPages['events']['layout']['x'] = 14;
+        $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'classic_pages' => $updatedClassicPages])
+            ->assertOk()->assertJsonPath('data.classic_pages.events.layout.x', 14);
+        $this->getJson("/api/v1/invitations/public/{$invitation->slug}")
+            ->assertOk()->assertJsonPath('data.template.classic_pages.events.layout.x', 14);
 
         foreach ([
             ['other' => $layouts['classic']],
@@ -690,8 +721,18 @@ class PaymentAndAdminTest extends TestCase
         ] as $invalid) {
             $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_content' => $invalid])->assertUnprocessable();
         }
+        foreach ([
+            ['other' => ['showFrame' => true]],
+            ['events' => ['layout' => ['x' => 30, 'y' => 0, 'width' => 80, 'height' => 50]]],
+            ['events' => ['typography' => ['bodyScale' => 200]]],
+            ['events' => ['frameRadius' => 50]],
+        ] as $invalid) {
+            $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'classic_pages' => $invalid])->assertUnprocessable();
+        }
         $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_layouts' => []])
             ->assertOk()->assertJsonPath('data.home_layouts', null);
+        $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'classic_pages' => []])
+            ->assertOk()->assertJsonPath('data.classic_pages', null);
     }
 
     public function test_admin_endpoints_are_forbidden_for_customers_and_open_to_admins(): void
