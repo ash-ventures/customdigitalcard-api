@@ -70,7 +70,6 @@ class Template extends Model
             'home_layouts' => $this->configuration['home_layouts'] ?? null,
             'home_typography' => $this->configuration['home_typography'] ?? null,
             'home_content' => $this->configuration['home_content'] ?? null,
-            'classic_pages' => $this->configuration['classic_pages'] ?? null,
             'background_url' => $this->backgroundUrl(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];

@@ -628,16 +628,6 @@ class PaymentAndAdminTest extends TestCase
                 'introButtonEn' => 'Open invitation',
             ],
         ];
-        $classicPages = [
-            'home' => ['showFrame' => true, 'frameOpacity' => 72, 'frameRadius' => 20],
-            'events' => [
-                'layout' => ['x' => 8, 'y' => 12, 'width' => 84, 'height' => 76],
-                'typography' => ['nameFont' => 'allura', 'nameScale' => 110, 'bodyFont' => 'lora', 'bodyScale' => 105],
-                'showFrame' => true,
-                'frameOpacity' => 60,
-                'frameRadius' => 18,
-            ],
-        ];
         $body = [
             'name' => 'Layout Test',
             'category' => 'Kahwin',
@@ -645,15 +635,12 @@ class PaymentAndAdminTest extends TestCase
             'home_layouts' => $layouts,
             'home_typography' => ['classic' => ['nameFont' => 'allura', 'nameScale' => 115, 'bodyFont' => 'lora', 'bodyScale' => 105]],
             'home_content' => $homeContent,
-            'classic_pages' => $classicPages,
         ];
         $created = $this->actingAs($admin)->postJson('/api/v1/admin/card-designs', $body)
             ->assertCreated()->assertJsonPath('data.home_layouts.classic.width', 80)
             ->assertJsonPath('data.home_typography.classic.nameFont', 'allura')
             ->assertJsonPath('data.home_content.classic.introEnabled', false)
-            ->assertJsonPath('data.home_content.classic.openingLineMs', 'Teks pembuka lalai')
-            ->assertJsonPath('data.classic_pages.events.layout.width', 84)
-            ->assertJsonPath('data.classic_pages.events.frameOpacity', 60);
+            ->assertJsonPath('data.home_content.classic.openingLineMs', 'Teks pembuka lalai');
         $id = $created->json('data.id');
         $code = $created->json('data.code');
         $invitation = Invitation::create([
@@ -666,14 +653,12 @@ class PaymentAndAdminTest extends TestCase
         $this->getJson("/api/v1/invitations/public/{$invitation->slug}")
             ->assertOk()->assertJsonPath('data.template.home_layouts.classic.x', 10)
             ->assertJsonPath('data.template.home_typography.classic.nameFont', 'allura')
-            ->assertJsonPath('data.template.home_content.classic.messageEn', 'Default invitation message')
-            ->assertJsonPath('data.template.classic_pages.events.layout.x', 8);
-        unset($body['background'], $body['home_layouts'], $body['home_typography'], $body['home_content'], $body['classic_pages']);
+            ->assertJsonPath('data.template.home_content.classic.messageEn', 'Default invitation message');
+        unset($body['background'], $body['home_layouts'], $body['home_typography'], $body['home_content']);
         $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", $body)
             ->assertOk()->assertJsonPath('data.home_layouts.luxury-scroll.y', 10)
             ->assertJsonPath('data.home_typography.classic.bodyFont', 'lora')
-            ->assertJsonPath('data.home_content.classic.introTitleMs', 'Pengenalan jemputan')
-            ->assertJsonPath('data.classic_pages.home.frameOpacity', 72);
+            ->assertJsonPath('data.home_content.classic.introTitleMs', 'Pengenalan jemputan');
         $catalog = $this->getJson('/api/v1/templates')->assertOk()->json('data');
         $this->assertEquals($layouts, collect($catalog)->firstWhere('code', $code)['home_layouts']);
         $updated = $layouts;
@@ -704,15 +689,6 @@ class PaymentAndAdminTest extends TestCase
             ['classic' => ['messageMs' => str_repeat('x', 301)]],
         ] as $invalid) {
             $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_content' => $invalid])->assertUnprocessable();
-        }
-        foreach ([
-            ['opening' => ['frameOpacity' => 70]],
-            ['events' => ['frameOpacity' => 101]],
-            ['events' => ['frameRadius' => 41]],
-            ['events' => ['layout' => ['x' => 20, 'y' => 20, 'width' => 90, 'height' => 70]]],
-            ['events' => ['typography' => ['nameFont' => 'invalid-font']]],
-        ] as $invalid) {
-            $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'classic_pages' => $invalid])->assertUnprocessable();
         }
         $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_layouts' => []])
             ->assertOk()->assertJsonPath('data.home_layouts', null);
