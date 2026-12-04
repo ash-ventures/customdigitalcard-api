@@ -144,6 +144,21 @@ class InvitationApiTest extends TestCase
 
     }
 
+    public function test_luxury_scroll_flow_is_saved_and_returned(): void
+    {
+        $owner = User::factory()->create();
+        $id = $this->actingAs($owner)->postJson('/api/v1/me/invitations', [
+            'template' => 'mawar-sutra',
+            'content' => ['bride' => 'Alya', 'flow' => 'luxury-scroll', 'storyboard' => ['hero' => 'crest']],
+        ])->assertCreated()
+            ->assertJsonPath('data.content.flow', 'luxury-scroll')
+            ->assertJsonPath('data.content.storyboard.hero', 'crest')
+            ->json('data.id');
+        $this->actingAs($owner)->getJson('/api/v1/me/invitations')
+            ->assertOk()->assertJsonFragment(['flow' => 'luxury-scroll']);
+        $this->assertSame('luxury-scroll', Invitation::findOrFail($id)->content['flow']);
+    }
+
     public function test_scroll_flow_is_saved_and_returned(): void
     {
         $owner = User::factory()->create();

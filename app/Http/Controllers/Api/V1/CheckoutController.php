@@ -87,7 +87,7 @@ class CheckoutController extends Controller
             }
         }
 
-        if (($content['flow'] ?? 'classic') === 'storyboard' && $package->slug === 'starter') {
+        if (in_array($content['flow'] ?? 'classic', ['storyboard', 'luxury-scroll'], true) && $package->slug === 'starter') {
             return response()->json([
                 'message' => 'Kad mewah memerlukan pakej Istimewa atau Seri.',
                 'errors' => ['package' => ['Kad mewah memerlukan pakej Istimewa atau Seri.']],

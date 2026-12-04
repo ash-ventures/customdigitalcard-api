@@ -81,7 +81,7 @@ class InvitationSupport
             "$prefix.showOpeningLine" => ['nullable', 'boolean'],
             "$prefix.openingLineMs" => ['nullable', 'string', 'max:120'],
             "$prefix.openingLineEn" => ['nullable', 'string', 'max:120'],
-            "$prefix.flow" => ['nullable', 'in:classic,storyboard,scroll'],
+            "$prefix.flow" => ['nullable', 'in:classic,storyboard,scroll,luxury-scroll'],
             "$prefix.hostsLine" => ['nullable', 'string', 'max:160'],
             "$prefix.hostsIntro" => ['nullable', 'string', 'max:200'],
             "$prefix.salamText" => ['nullable', 'string', 'max:160'],

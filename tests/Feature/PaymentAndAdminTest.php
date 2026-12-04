@@ -306,17 +306,21 @@ class PaymentAndAdminTest extends TestCase
 
     public function test_luxury_flow_requires_special_or_premium_package(): void
     {
-        $this->postJson('/api/v1/checkout', $this->payload([
-            'content' => ['flow' => 'storyboard'],
-        ]))
-            ->assertUnprocessable()
-            ->assertJsonPath('errors.package.0', 'Kad mewah memerlukan pakej Istimewa atau Seri.');
+        foreach (['storyboard', 'luxury-scroll'] as $flow) {
+            $this->postJson('/api/v1/checkout', $this->payload([
+                'content' => ['flow' => $flow],
+            ]))
+                ->assertUnprocessable()
+                ->assertJsonPath('errors.package.0', 'Kad mewah memerlukan pakej Istimewa atau Seri.');
+        }
 
         $this->fakeBill();
-        $this->postJson('/api/v1/checkout', $this->payload([
-            'package' => 'premium',
-            'content' => ['flow' => 'storyboard'],
-        ]))->assertCreated();
+        foreach (['storyboard', 'luxury-scroll'] as $flow) {
+            $this->postJson('/api/v1/checkout', $this->payload([
+                'package' => 'premium',
+                'content' => ['flow' => $flow],
+            ]))->assertCreated();
+        }
     }
 
     public function test_gateway_error_marks_order_failed(): void
