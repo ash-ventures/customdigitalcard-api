@@ -608,6 +608,116 @@ class PaymentAndAdminTest extends TestCase
         $this->actingAs($owner)->getJson('/api/v1/me/invitations')->assertJsonPath('data.0.order.status', 'pending');
     }
 
+    public function test_card_home_layouts_are_validated_and_preserved_on_unrelated_updates(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $admin = User::factory()->create();
+        $admin->forceFill(['is_admin' => true])->save();
+        $layouts = [
+            'classic' => ['x' => 10, 'y' => 20, 'width' => 80, 'height' => 60],
+            'luxury-scroll' => ['x' => 5, 'y' => 10, 'width' => 90, 'height' => 80],
+        ];
+        $homeContent = [
+            'classic' => [
+                'introEnabled' => false,
+                'greetingEnabled' => true,
+                'openingLineEnabled' => false,
+                'openingLineMs' => 'Teks pembuka lalai',
+                'messageEn' => 'Default invitation message',
+                'introTitleMs' => 'Pengenalan jemputan',
+                'introButtonEn' => 'Open invitation',
+            ],
+        ];
+        $classicPages = [
+            'home' => ['showFrame' => true, 'frameOpacity' => 72, 'frameRadius' => 20],
+            'events' => [
+                'layout' => ['x' => 8, 'y' => 12, 'width' => 84, 'height' => 76],
+                'typography' => ['nameFont' => 'allura', 'nameScale' => 110, 'bodyFont' => 'lora', 'bodyScale' => 105],
+                'showFrame' => true,
+                'frameOpacity' => 60,
+                'frameRadius' => 18,
+            ],
+        ];
+        $body = [
+            'name' => 'Layout Test',
+            'category' => 'Kahwin',
+            'background' => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==',
+            'home_layouts' => $layouts,
+            'home_typography' => ['classic' => ['nameFont' => 'allura', 'nameScale' => 115, 'bodyFont' => 'lora', 'bodyScale' => 105]],
+            'home_content' => $homeContent,
+            'classic_pages' => $classicPages,
+        ];
+        $created = $this->actingAs($admin)->postJson('/api/v1/admin/card-designs', $body)
+            ->assertCreated()->assertJsonPath('data.home_layouts.classic.width', 80)
+            ->assertJsonPath('data.home_typography.classic.nameFont', 'allura')
+            ->assertJsonPath('data.home_content.classic.introEnabled', false)
+            ->assertJsonPath('data.home_content.classic.openingLineMs', 'Teks pembuka lalai')
+            ->assertJsonPath('data.classic_pages.events.layout.width', 84)
+            ->assertJsonPath('data.classic_pages.events.frameOpacity', 60);
+        $id = $created->json('data.id');
+        $code = $created->json('data.code');
+        $invitation = Invitation::create([
+            'user_id' => $admin->id,
+            'template_id' => $id,
+            'slug' => 'home-layout-test',
+            'status' => 'published',
+            'content' => ['bride' => 'Alya', 'groom' => 'Hakim'],
+        ]);
+        $this->getJson("/api/v1/invitations/public/{$invitation->slug}")
+            ->assertOk()->assertJsonPath('data.template.home_layouts.classic.x', 10)
+            ->assertJsonPath('data.template.home_typography.classic.nameFont', 'allura')
+            ->assertJsonPath('data.template.home_content.classic.messageEn', 'Default invitation message')
+            ->assertJsonPath('data.template.classic_pages.events.layout.x', 8);
+        unset($body['background'], $body['home_layouts'], $body['home_typography'], $body['home_content'], $body['classic_pages']);
+        $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", $body)
+            ->assertOk()->assertJsonPath('data.home_layouts.luxury-scroll.y', 10)
+            ->assertJsonPath('data.home_typography.classic.bodyFont', 'lora')
+            ->assertJsonPath('data.home_content.classic.introTitleMs', 'Pengenalan jemputan')
+            ->assertJsonPath('data.classic_pages.home.frameOpacity', 72);
+        $catalog = $this->getJson('/api/v1/templates')->assertOk()->json('data');
+        $this->assertEquals($layouts, collect($catalog)->firstWhere('code', $code)['home_layouts']);
+        $updated = $layouts;
+        $updated['classic']['x'] = 15;
+        $updated['classic']['width'] = 75;
+        $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_layouts' => $updated])->assertOk();
+        $this->getJson("/api/v1/invitations/public/{$invitation->slug}")
+            ->assertOk()->assertJsonPath('data.template.home_layouts.classic.x', 15);
+
+        foreach ([
+            ['other' => $layouts['classic']],
+            ['classic' => ['x' => 30, 'y' => 0, 'width' => 80, 'height' => 50]],
+            ['classic' => ['x' => 0, 'y' => 0, 'width' => 9, 'height' => 50]],
+            ['classic' => ['x' => 0, 'width' => 50, 'height' => 50]],
+        ] as $invalid) {
+            $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_layouts' => $invalid])->assertUnprocessable();
+        }
+        foreach ([
+            ['classic' => ['nameFont' => 'invalid-font']],
+            ['classic' => ['bodyScale' => 200]],
+            ['bad-flow' => ['nameScale' => 100]],
+        ] as $invalid) {
+            $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_typography' => $invalid])->assertUnprocessable();
+        }
+        foreach ([
+            ['bad-flow' => ['introEnabled' => false]],
+            ['classic' => ['introEnabled' => 'no']],
+            ['classic' => ['messageMs' => str_repeat('x', 301)]],
+        ] as $invalid) {
+            $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_content' => $invalid])->assertUnprocessable();
+        }
+        foreach ([
+            ['opening' => ['frameOpacity' => 70]],
+            ['events' => ['frameOpacity' => 101]],
+            ['events' => ['frameRadius' => 41]],
+            ['events' => ['layout' => ['x' => 20, 'y' => 20, 'width' => 90, 'height' => 70]]],
+            ['events' => ['typography' => ['nameFont' => 'invalid-font']]],
+        ] as $invalid) {
+            $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'classic_pages' => $invalid])->assertUnprocessable();
+        }
+        $this->actingAs($admin)->putJson("/api/v1/admin/card-designs/$id", [...$body, 'home_layouts' => []])
+            ->assertOk()->assertJsonPath('data.home_layouts', null);
+    }
+
     public function test_admin_endpoints_are_forbidden_for_customers_and_open_to_admins(): void
     {
         $this->checkout();

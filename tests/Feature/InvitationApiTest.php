@@ -144,6 +144,38 @@ class InvitationApiTest extends TestCase
 
     }
 
+    public function test_home_content_feature_overrides_are_saved_and_validated(): void
+    {
+        $owner = User::factory()->create();
+        $overrides = [
+            'introEnabled' => true,
+            'greetingEnabled' => false,
+            'openingLineEnabled' => true,
+        ];
+
+        $id = $this->actingAs($owner)->postJson('/api/v1/me/invitations', [
+            'template' => 'mawar-sutra',
+            'content' => [
+                'bride' => 'Alya',
+                'flow' => 'storyboard',
+                'homeContentOverrides' => $overrides,
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('data.content.homeContentOverrides.introEnabled', true)
+            ->assertJsonPath('data.content.homeContentOverrides.greetingEnabled', false)
+            ->assertJsonPath('data.content.homeContentOverrides.openingLineEnabled', true)
+            ->json('data.id');
+
+        $this->assertSame($overrides, Invitation::findOrFail($id)->content['homeContentOverrides']);
+
+        $this->actingAs($owner)->putJson("/api/v1/me/invitations/{$id}", [
+            'content' => ['homeContentOverrides' => ['introEnabled' => 'yes']],
+        ])->assertUnprocessable();
+        $this->actingAs($owner)->putJson("/api/v1/me/invitations/{$id}", [
+            'content' => ['homeContentOverrides' => ['messageMs' => 'Unexpected field']],
+        ])->assertUnprocessable();
+    }
+
     public function test_luxury_scroll_flow_is_saved_and_returned(): void
     {
         $owner = User::factory()->create();

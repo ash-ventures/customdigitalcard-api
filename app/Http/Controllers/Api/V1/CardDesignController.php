@@ -5,12 +5,14 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Template;
 use App\Models\TemplateCategory;
+use App\Support\InvitationSupport;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class CardDesignController extends Controller
@@ -70,13 +72,24 @@ class CardDesignController extends Controller
         }
 
         DB::transaction(function () use ($template, $data, $background) {
+            $configuration = [...array_diff_key($template->configuration ?? [], ['mood' => 1, 'text_tone' => 1, 'accent_color' => 1]), ...$this->configuration($data)];
+            foreach (['home_layouts', 'home_typography', 'home_content', 'classic_pages'] as $key) {
+                if (! array_key_exists($key, $data)) {
+                    continue;
+                }
+                if ($data[$key]) {
+                    $configuration[$key] = $data[$key];
+                } else {
+                    unset($configuration[$key]);
+                }
+            }
             $template->update([
                 'name' => $data['name'],
                 'category' => $data['category'],
                 'description' => $data['description'] ?? '',
                 'is_premium' => $data['is_premium'] ?? false,
                 'is_active' => $data['is_active'] ?? true,
-                'configuration' => [...array_diff_key($template->configuration ?? [], ['mood' => 1, 'text_tone' => 1, 'accent_color' => 1]), ...$this->configuration($data)],
+                'configuration' => $configuration,
             ]);
             if ($background) {
                 $this->storeBackground($template, $background);
@@ -179,7 +192,7 @@ class CardDesignController extends Controller
 
     private function validated(Request $request): array
     {
-        return $request->validate([
+        $rules = [
             'name' => ['required', 'string', 'min:2', 'max:80'],
             'category' => ['required', 'string', Rule::exists('template_categories', 'name')],
             'description' => ['nullable', 'string', 'max:300'],
@@ -188,7 +201,75 @@ class CardDesignController extends Controller
             'accent_color' => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'is_premium' => ['boolean'],
             'is_active' => ['boolean'],
-        ]);
+            'home_layouts' => ['nullable', 'array:classic,scroll,storyboard,luxury-scroll'],
+            'home_typography' => ['nullable', 'array:classic,scroll,storyboard,luxury-scroll'],
+            'home_content' => ['nullable', 'array:classic,scroll,storyboard,luxury-scroll'],
+            'classic_pages' => ['nullable', 'array:home,events,wishes,photobook,gift,contact'],
+        ];
+        foreach (['classic', 'scroll', 'storyboard', 'luxury-scroll'] as $flow) {
+            $rules["home_layouts.$flow"] = ['sometimes', 'required', 'array:x,y,width,height'];
+            foreach (['x', 'y', 'width', 'height'] as $field) {
+                $rules["home_layouts.$flow.$field"] = ['required_with:home_layouts.'.$flow, 'numeric', 'between:0,100'];
+            }
+            $rules["home_typography.$flow"] = ['sometimes', 'array:nameFont,nameScale,bodyFont,bodyScale'];
+            $rules["home_typography.$flow.nameFont"] = ['sometimes', Rule::in(InvitationSupport::NAME_FONTS)];
+            $rules["home_typography.$flow.bodyFont"] = ['sometimes', Rule::in(InvitationSupport::BODY_FONTS)];
+            $rules["home_typography.$flow.nameScale"] = ['sometimes', 'integer', 'between:60,150'];
+            $rules["home_typography.$flow.bodyScale"] = ['sometimes', 'integer', 'between:80,130'];
+            $rules["home_content.$flow"] = ['sometimes', 'array:introEnabled,greetingEnabled,openingLineEnabled,openingLineMs,openingLineEn,greetingMs,greetingEn,messageMs,messageEn,dateTextMs,dateTextEn,introTitleMs,introTitleEn,introButtonMs,introButtonEn,introHintMs,introHintEn'];
+            foreach (['introEnabled', 'greetingEnabled', 'openingLineEnabled'] as $field) {
+                $rules["home_content.$flow.$field"] = ['sometimes', 'boolean'];
+            }
+            foreach ([
+                'openingLineMs' => 120, 'openingLineEn' => 120,
+                'greetingMs' => 120, 'greetingEn' => 120,
+                'messageMs' => 300, 'messageEn' => 300,
+                'dateTextMs' => 240, 'dateTextEn' => 240,
+                'introTitleMs' => 80, 'introTitleEn' => 80,
+                'introButtonMs' => 80, 'introButtonEn' => 80,
+                'introHintMs' => 120, 'introHintEn' => 120,
+            ] as $field => $max) {
+                $rules["home_content.$flow.$field"] = ['sometimes', 'nullable', 'string', "max:$max"];
+            }
+        }
+        foreach (['home', 'events', 'wishes', 'photobook', 'gift', 'contact'] as $page) {
+            $rules["classic_pages.$page"] = ['sometimes', 'array:layout,typography,showFrame,frameOpacity,frameRadius'];
+            $rules["classic_pages.$page.layout"] = ['sometimes', 'required', 'array:x,y,width,height'];
+            foreach (['x', 'y', 'width', 'height'] as $field) {
+                $rules["classic_pages.$page.layout.$field"] = ['required_with:classic_pages.'.$page.'.layout', 'numeric', 'between:0,100'];
+            }
+            $rules["classic_pages.$page.typography"] = ['sometimes', 'array:nameFont,nameScale,bodyFont,bodyScale'];
+            $rules["classic_pages.$page.typography.nameFont"] = ['sometimes', Rule::in(InvitationSupport::NAME_FONTS)];
+            $rules["classic_pages.$page.typography.bodyFont"] = ['sometimes', Rule::in(InvitationSupport::BODY_FONTS)];
+            $rules["classic_pages.$page.typography.nameScale"] = ['sometimes', 'integer', 'between:60,150'];
+            $rules["classic_pages.$page.typography.bodyScale"] = ['sometimes', 'integer', 'between:80,130'];
+            $rules["classic_pages.$page.showFrame"] = ['sometimes', 'boolean'];
+            $rules["classic_pages.$page.frameOpacity"] = ['sometimes', 'integer', 'between:0,100'];
+            $rules["classic_pages.$page.frameRadius"] = ['sometimes', 'integer', 'between:0,40'];
+        }
+        $data = $request->validate($rules);
+        foreach ($data['home_layouts'] ?? [] as $flow => $layout) {
+            if ($layout['width'] < 10 || $layout['height'] < 10 || $layout['x'] + $layout['width'] > 100 || $layout['y'] + $layout['height'] > 100) {
+                throw ValidationException::withMessages(["home_layouts.$flow" => 'The content area must fit within the card and be at least 10% wide and high.']);
+            }
+            foreach (['x', 'y', 'width', 'height'] as $field) {
+                $data['home_layouts'][$flow][$field] = (float) $layout[$field];
+            }
+        }
+        foreach ($data['classic_pages'] ?? [] as $page => $settings) {
+            if (! isset($settings['layout'])) {
+                continue;
+            }
+            $layout = $settings['layout'];
+            if ($layout['width'] < 10 || $layout['height'] < 10 || $layout['x'] + $layout['width'] > 100 || $layout['y'] + $layout['height'] > 100) {
+                throw ValidationException::withMessages(["classic_pages.$page.layout" => 'The content area must fit within the screen and be at least 10% wide and high.']);
+            }
+            foreach (['x', 'y', 'width', 'height'] as $field) {
+                $data['classic_pages'][$page]['layout'][$field] = (float) $layout[$field];
+            }
+        }
+
+        return $data;
     }
 
     private function configuration(array $data): array
@@ -197,6 +278,10 @@ class CardDesignController extends Controller
             'mood' => $data['mood'] ?? null,
             'text_tone' => $data['text_tone'] ?? null,
             'accent_color' => $data['accent_color'] ?? null,
+            'home_layouts' => $data['home_layouts'] ?? null,
+            'home_typography' => $data['home_typography'] ?? null,
+            'home_content' => $data['home_content'] ?? null,
+            'classic_pages' => $data['classic_pages'] ?? null,
         ], fn ($value) => filled($value));
     }
 

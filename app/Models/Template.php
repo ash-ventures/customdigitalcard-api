@@ -67,6 +67,10 @@ class Template extends Model
             'mood' => $this->configuration['mood'] ?? null,
             'text_tone' => $this->configuration['text_tone'] ?? null,
             'accent_color' => $this->configuration['accent_color'] ?? null,
+            'home_layouts' => $this->configuration['home_layouts'] ?? null,
+            'home_typography' => $this->configuration['home_typography'] ?? null,
+            'home_content' => $this->configuration['home_content'] ?? null,
+            'classic_pages' => $this->configuration['classic_pages'] ?? null,
             'background_url' => $this->backgroundUrl(),
             'created_at' => $this->created_at?->toIso8601String(),
         ];
