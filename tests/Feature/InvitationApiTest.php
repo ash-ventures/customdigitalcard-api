@@ -144,6 +144,31 @@ class InvitationApiTest extends TestCase
 
     }
 
+    public function test_scroll_flow_is_saved_and_returned(): void
+    {
+        $owner = User::factory()->create();
+        $id = $this->actingAs($owner)->postJson('/api/v1/me/invitations', [
+            'template' => 'mawar-sutra',
+            'content' => ['bride' => 'Alya', 'flow' => 'scroll', 'design' => ['primary' => '#112233'], 'scrollDesign' => ['primary' => '#aabbcc', 'buttonColor' => '#123456', 'buttonBorderColor' => '#234567', 'ampersandColor' => '#345678']],
+        ])->assertCreated()->assertJsonPath('data.content.flow', 'scroll')
+            ->assertJsonPath('data.content.design.primary', '#112233')
+            ->assertJsonPath('data.content.scrollDesign.primary', '#aabbcc')
+            ->assertJsonPath('data.content.scrollDesign.buttonColor', '#123456')
+            ->assertJsonPath('data.content.scrollDesign.buttonBorderColor', '#234567')
+            ->assertJsonPath('data.content.scrollDesign.ampersandColor', '#345678')->json('data.id');
+
+        $this->actingAs($owner)->getJson('/api/v1/me/invitations')
+            ->assertJsonFragment(['flow' => 'scroll']);
+        $this->assertSame('scroll', Invitation::findOrFail($id)->content['flow']);
+        $this->assertSame('#123456', Invitation::findOrFail($id)->content['scrollDesign']['buttonColor']);
+        $this->actingAs($owner)->putJson("/api/v1/me/invitations/{$id}", [
+            'content' => ['bride' => 'Alya', 'scrollDesign' => ['nameScale' => 999]],
+        ])->assertUnprocessable();
+        $this->actingAs($owner)->putJson("/api/v1/me/invitations/{$id}", [
+            'content' => ['bride' => 'Alya', 'scrollDesign' => ['buttonColor' => 'invalid']],
+        ])->assertUnprocessable();
+    }
+
     public function test_card_display_and_countdown_settings_are_saved_and_validated(): void
     {
         $owner = User::factory()->create();
@@ -174,6 +199,24 @@ class InvitationApiTest extends TestCase
         ] as $invalid) {
             $this->actingAs($owner)->putJson("/api/v1/me/invitations/{$id}", ['content' => array_replace($content, $invalid)])->assertUnprocessable();
         }
+
+    }
+
+    public function test_shared_host_and_event_details_are_saved_and_validated(): void
+    {
+        $owner = User::factory()->create();
+        $content = ['bride' => 'Alya', 'hostsLine' => 'Ahmad & Aminah', 'dressCode' => 'White', 'parkingNote' => 'Use the south entrance'];
+        $id = $this->actingAs($owner)->postJson('/api/v1/me/invitations', ['template' => 'mawar-sutra', 'content' => $content])
+            ->assertCreated()->assertJsonPath('data.content.hostsLine', $content['hostsLine'])
+            ->assertJsonPath('data.content.dressCode', $content['dressCode'])
+            ->assertJsonPath('data.content.parkingNote', $content['parkingNote'])->json('data.id');
+        $this->assertSame($content['parkingNote'], Invitation::findOrFail($id)->content['parkingNote']);
+        $this->actingAs($owner)->putJson("/api/v1/me/invitations/{$id}", [
+            'content' => ['bride' => 'Alya', 'dressCode' => str_repeat('x', 81)],
+        ])->assertUnprocessable();
+        $this->actingAs($owner)->putJson("/api/v1/me/invitations/{$id}", [
+            'content' => ['bride' => 'Alya', 'parkingNote' => str_repeat('x', 201)],
+        ])->assertUnprocessable();
     }
 
     public function test_luxury_detail_settings_are_stored_and_validated_independently(): void

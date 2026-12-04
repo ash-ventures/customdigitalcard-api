@@ -11,7 +11,7 @@ class InvitationSupport
 {
     public static function contentRules(string $prefix = 'content'): array
     {
-        return [
+        $rules = [
             $prefix => ['required', 'array'],
             "$prefix.bride" => ['required', 'string', 'max:70'],
             "$prefix.groom" => ['nullable', 'string', 'max:70'],
@@ -24,6 +24,8 @@ class InvitationSupport
             "$prefix.endTime" => ['nullable', 'date_format:H:i'],
             "$prefix.venue" => ['nullable', 'string', 'max:120'],
             "$prefix.address" => ['nullable', 'string', 'max:300'],
+            "$prefix.dressCode" => ['nullable', 'string', 'max:80'],
+            "$prefix.parkingNote" => ['nullable', 'string', 'max:200'],
             "$prefix.message" => ['nullable', 'string', 'max:300'],
             "$prefix.rsvpEnabled" => ['nullable', 'boolean'],
             "$prefix.contactName" => ['nullable', 'string', 'max:70'],
@@ -79,7 +81,7 @@ class InvitationSupport
             "$prefix.showOpeningLine" => ['nullable', 'boolean'],
             "$prefix.openingLineMs" => ['nullable', 'string', 'max:120'],
             "$prefix.openingLineEn" => ['nullable', 'string', 'max:120'],
-            "$prefix.flow" => ['nullable', 'in:classic,storyboard'],
+            "$prefix.flow" => ['nullable', 'in:classic,storyboard,scroll'],
             "$prefix.hostsLine" => ['nullable', 'string', 'max:160'],
             "$prefix.hostsIntro" => ['nullable', 'string', 'max:200'],
             "$prefix.salamText" => ['nullable', 'string', 'max:160'],
@@ -104,6 +106,9 @@ class InvitationSupport
             "$prefix.design.primary" => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
             "$prefix.design.bodyTextColor" => ['nullable', 'regex:/^(primary|#[0-9a-fA-F]{6})$/'],
             "$prefix.design.accent" => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            "$prefix.design.buttonColor" => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            "$prefix.design.buttonBorderColor" => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            "$prefix.design.ampersandColor" => ['nullable', 'regex:/^#[0-9a-fA-F]{6}$/'],
             "$prefix.design.nameScale" => ['nullable', 'integer', 'between:60,150'],
             "$prefix.design.nameWeight" => ['nullable', 'integer', 'in:300,400,500,600,700'],
             "$prefix.design.textScale" => ['nullable', 'integer', 'between:85,120'],
@@ -148,6 +153,14 @@ class InvitationSupport
             "$prefix.design.motion" => ['nullable', 'boolean'],
             "$prefix.design.background" => ['nullable', 'string', 'max:1500000', 'regex:/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+\/=]+$/'],
         ];
+
+        foreach ($rules as $key => $rule) {
+            if ($key === "$prefix.design" || str_starts_with($key, "$prefix.design.")) {
+                $rules[str_replace("$prefix.design", "$prefix.scrollDesign", $key)] = $rule;
+            }
+        }
+
+        return $rules;
     }
 
     public static function rsvpDeadline(?string $date): ?CarbonImmutable
